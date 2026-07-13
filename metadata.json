@@ -1,0 +1,6 @@
+{
+  "name": "RTH Session Analyzer",
+  "description": "Tabular historical data analyzer for Regular Trading Hours (RTH) US market sessions, featuring Open, Close, High, Low, VAH, VAL, and POC calculations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
