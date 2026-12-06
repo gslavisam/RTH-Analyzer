@@ -1003,7 +1003,7 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
                 <span className="text-emerald-400 font-bold">{ticker}</span>
                 <span className="text-zinc-500 text-xs">({sessions.length} Sesija)</span>
                 <span className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-bold tracking-widest uppercase">
-                  Gemini Flash 3.5
+                  Gemini 4 Flash
                 </span>
               </h3>
               <p className="text-[11px] text-zinc-400 mt-0.5">

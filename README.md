@@ -35,7 +35,10 @@ The application is structured as a robust **Full-Stack (Express + Vite)** applic
 ## Directory Structure
 
 ```text
-├── server.ts              # Full-stack backend entry point (Express, APIs, and Vite Server middleware)
+├── api/
+│   └── index.ts           # Serverless Express API entry point (used by Vercel & imported by server.ts)
+├── server.ts              # Local/Cloud Run full-stack entry point (mounts Vite or static dist/)
+├── vercel.json            # Vercel build & /api/* rewrite configuration
 ├── src/
 │   ├── main.tsx           # React Application entry point
 │   ├── App.tsx            # Main visual wrapper, controls state, layout & Polymarket fetching
@@ -71,9 +74,15 @@ For complete functionality, create a `.env` file in the root folder using `.env.
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-4-hydrogen
 ```
 
-*Note: Your `GEMINI_API_KEY` is kept safe server-side and is never sent to or exposed in client browser network logs.*
+*Note: Your `GEMINI_API_KEY` is kept safe server-side and is never sent to or exposed in client browser network logs. `GEMINI_MODEL` is optional and defaults to `gemini-4-hydrogen`.*
+
+### Deploying to Vercel
+
+1. Push the repository to GitHub and import it in Vercel (`vercel.json` automatically configures `vite build`, `dist` output, and `/api/*` routing to `api/index.ts`).
+2. In Vercel **Project Settings → Environment Variables**, add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, default `gemini-4-hydrogen`), then redeploy.
 
 ### Development Mode
 
