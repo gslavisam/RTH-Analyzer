@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#09090b" />
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#27272a" stroke-width="6" />
+  <!-- Market Profile Histogram Bars -->
+  <rect x="112" y="128" width="96" height="32" rx="8" fill="#10b981" fill-opacity="0.35" />
+  <rect x="112" y="176" width="176" height="32" rx="8" fill="#10b981" fill-opacity="0.65" />
+  <!-- POC Bar (Amber Highlight) -->
+  <rect x="112" y="224" width="288" height="40" rx="10" fill="#fbbf24" />
+  <rect x="112" y="280" width="216" height="32" rx="8" fill="#10b981" fill-opacity="0.8" />
+  <rect x="112" y="328" width="144" height="32" rx="8" fill="#10b981" fill-opacity="0.45" />
+  <!-- Vertical RTH Session Line & Price Action -->
+  <line x1="112" y1="104" x2="112" y2="392" stroke="#3f3f46" stroke-width="8" stroke-linecap="round" />
+  <path d="M276 356 L328 296 L364 316 L412 164" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="412" cy="164" r="14" fill="#34d399" />
+</svg>

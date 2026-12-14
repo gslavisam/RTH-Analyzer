@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { SessionRow } from "../types";
+import { SessionRow, AIProviderId } from "../types";
+import { AIProviderSelector } from "./AIProviderSelector";
 import { 
   Sparkles, 
   Brain, 
@@ -15,11 +16,20 @@ interface IntradayOpinionProps {
 }
 
 export default function IntradayOpinion({ session, tickerName, calcMode }: IntradayOpinionProps) {
-  // AI State & Cache for this specific day
-  const cacheKey = `rth_intraday_opinion_${session.ticker || "UNKNOWN"}_${session.date}_${calcMode}`;
+  // AI Provider & State & Cache for this specific day
+  const [aiProvider, setAiProvider] = useState<AIProviderId>("auto");
+  const [aiModel, setAiModel] = useState<string>("");
+  const cacheKey = `rth_intraday_opinion_${session.ticker || "UNKNOWN"}_${session.date}_${calcMode}_${aiProvider}_${aiModel || "default"}`;
   const [opinion, setOpinion] = useState<string | null>(() => {
     try {
       return localStorage.getItem(cacheKey);
+    } catch (e) {
+      return null;
+    }
+  });
+  const [usedProviderLabel, setUsedProviderLabel] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(`${cacheKey}_meta`);
     } catch (e) {
       return null;
     }
@@ -33,8 +43,10 @@ export default function IntradayOpinion({ session, tickerName, calcMode }: Intra
     try {
       const cached = localStorage.getItem(cacheKey);
       setOpinion(cached);
+      setUsedProviderLabel(localStorage.getItem(`${cacheKey}_meta`));
     } catch (e) {
       setOpinion(null);
+      setUsedProviderLabel(null);
     }
   }, [cacheKey]);
 
@@ -62,7 +74,9 @@ export default function IntradayOpinion({ session, tickerName, calcMode }: Intra
           poc: session.poc,
           vah: activeVah,
           val: activeVal,
-          calcMode
+          calcMode,
+          provider: aiProvider,
+          model: aiModel || undefined
         })
       });
 
@@ -73,8 +87,15 @@ export default function IntradayOpinion({ session, tickerName, calcMode }: Intra
 
       if (data.success && data.opinion) {
         setOpinion(data.opinion);
+        const metaLabel = data.providerUsed
+          ? `${data.providerUsed}${data.modelUsed ? ` · ${data.modelUsed}` : ""}`
+          : null;
+        setUsedProviderLabel(metaLabel);
         try {
           localStorage.setItem(cacheKey, data.opinion);
+          if (metaLabel) {
+            localStorage.setItem(`${cacheKey}_meta`, metaLabel);
+          }
         } catch (e) {
           console.warn("Neuspelo čuvanje analize u lokalnoj memoriji:", e);
         }
@@ -163,27 +184,44 @@ export default function IntradayOpinion({ session, tickerName, calcMode }: Intra
     <div className="bg-[#0E0E10] border border-[#222] p-5 rounded-xl relative overflow-hidden shadow-xl mt-4">
       <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-2xl pointer-events-none -mr-16 -mt-16"></div>
 
-      <div className="relative flex items-center justify-between border-b border-zinc-900 pb-3 mb-3">
+      <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-900 pb-3 mb-3">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" />
+          <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
           <span className="text-xs font-bold text-white uppercase font-mono flex items-center gap-1.5 flex-wrap">
             <span>Dnevno AI Volumetrijsko Mišljenje —</span>
             <span className="text-emerald-400 font-bold">{session.ticker || "UNKNOWN"}</span>
             <span className="text-zinc-400 text-[10px]">({tickerName})</span>
             <span className="text-zinc-500">—</span>
             <span className="text-amber-400 font-bold">{session.date}</span>
+            {usedProviderLabel && (
+              <span className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider">
+                {usedProviderLabel}
+              </span>
+            )}
           </span>
         </div>
 
-        {opinion && !loading && (
-          <button
-            onClick={generateIntradayOpinion}
-            className="text-[10px] text-zinc-400 hover:text-white font-semibold font-mono flex items-center gap-1 cursor-pointer transition-all hover:scale-105 active:scale-95"
-          >
-            <RefreshCw className="w-3 h-3" />
-            Regeneriši
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <AIProviderSelector
+            provider={aiProvider}
+            model={aiModel}
+            onProviderChange={(nextProvider, defaultModel) => {
+              setAiProvider(nextProvider);
+              setAiModel(nextProvider === "auto" ? "" : defaultModel);
+            }}
+            onModelChange={setAiModel}
+          />
+
+          {opinion && !loading && (
+            <button
+              onClick={generateIntradayOpinion}
+              className="text-[10px] text-zinc-400 hover:text-white font-semibold font-mono flex items-center gap-1 cursor-pointer transition-all hover:scale-105 active:scale-95 shrink-0"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Regeneriši
+            </button>
+          )}
+        </div>
       </div>
 
       {/* State displays */}
@@ -191,7 +229,7 @@ export default function IntradayOpinion({ session, tickerName, calcMode }: Intra
         <div className="space-y-3 py-2 animate-pulse">
           <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-400">
             <Bot className="w-3.5 h-3.5 animate-bounce" />
-            <span>Gemini analizira aukcijsku strukturu za {session.date}...</span>
+            <span>AI model analizira aukcijsku strukturu za {session.date}...</span>
           </div>
           <div className="h-2.5 bg-zinc-900 rounded w-5/6"></div>
           <div className="h-2.5 bg-zinc-900/60 rounded w-4/5"></div>

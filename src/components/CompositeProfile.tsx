@@ -15,7 +15,8 @@ import {
   RefreshCw,
   Bot
 } from "lucide-react";
-import { SessionRow, IntradayBar } from "../types";
+import { SessionRow, IntradayBar, AIProviderId } from "../types";
+import { AIProviderSelector } from "./AIProviderSelector";
 
 interface CompositeProfileProps {
   ticker: string;
@@ -30,11 +31,20 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
   const [showValueAreaShading, setShowValueAreaShading] = useState<boolean>(true);
   const [hoveredBin, setHoveredBin] = useState<any | null>(null);
 
-  // AI Opinion State & Caching
-  const cacheKey = `rth_ai_opinion_${ticker}_${sessions.length}`;
+  // AI Provider & Opinion State & Caching
+  const [aiProvider, setAiProvider] = useState<AIProviderId>("auto");
+  const [aiModel, setAiModel] = useState<string>("");
+  const cacheKey = `rth_ai_opinion_${ticker}_${sessions.length}_${aiProvider}_${aiModel || "default"}`;
   const [opinion, setOpinion] = useState<string | null>(() => {
     try {
       return localStorage.getItem(cacheKey);
+    } catch (e) {
+      return null;
+    }
+  });
+  const [usedProviderLabel, setUsedProviderLabel] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(`${cacheKey}_meta`);
     } catch (e) {
       return null;
     }
@@ -48,8 +58,10 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
     try {
       const cached = localStorage.getItem(cacheKey);
       setOpinion(cached);
+      setUsedProviderLabel(localStorage.getItem(`${cacheKey}_meta`));
     } catch (e) {
       setOpinion(null);
+      setUsedProviderLabel(null);
     }
   }, [cacheKey]);
 
@@ -256,7 +268,9 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
           distributionType,
           hvns: keyNodes.hvns,
           lvns: keyNodes.lvns,
-          numSessions: sessions.length
+          numSessions: sessions.length,
+          provider: aiProvider,
+          model: aiModel || undefined
         })
       });
 
@@ -267,8 +281,15 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
 
       if (data.success && data.opinion) {
         setOpinion(data.opinion);
+        const metaLabel = data.providerUsed
+          ? `${data.providerUsed}${data.modelUsed ? ` · ${data.modelUsed}` : ""}`
+          : null;
+        setUsedProviderLabel(metaLabel);
         try {
           localStorage.setItem(cacheKey, data.opinion);
+          if (metaLabel) {
+            localStorage.setItem(`${cacheKey}_meta`, metaLabel);
+          }
         } catch (e) {
           console.warn("Neuspelo čuvanje AI analize u lokalnoj memoriji:", e);
         }
@@ -1003,7 +1024,7 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
                 <span className="text-emerald-400 font-bold">{ticker}</span>
                 <span className="text-zinc-500 text-xs">({sessions.length} Sesija)</span>
                 <span className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-bold tracking-widest uppercase">
-                  Gemini 4 Flash
+                  {usedProviderLabel || (aiProvider === "auto" ? "Auto Multi-AI" : aiProvider)}
                 </span>
               </h3>
               <p className="text-[11px] text-zinc-400 mt-0.5">
@@ -1012,15 +1033,27 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
             </div>
           </div>
 
-          {opinion && !loading && (
-            <button
-              onClick={generateOpinion}
-              className="px-4 py-2 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800 hover:border-zinc-700 text-xs font-semibold font-mono flex items-center gap-2 cursor-pointer transition-all shrink-0 animate-fadeIn"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Regeneriši Analizu
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <AIProviderSelector
+              provider={aiProvider}
+              model={aiModel}
+              onProviderChange={(nextProvider, defaultModel) => {
+                setAiProvider(nextProvider);
+                setAiModel(nextProvider === "auto" ? "" : defaultModel);
+              }}
+              onModelChange={setAiModel}
+            />
+
+            {opinion && !loading && (
+              <button
+                onClick={generateOpinion}
+                className="px-4 py-2 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800 hover:border-zinc-700 text-xs font-semibold font-mono flex items-center gap-2 cursor-pointer transition-all shrink-0 animate-fadeIn"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Regeneriši Analizu
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Dynamic States */}
@@ -1028,7 +1061,7 @@ export default function CompositeProfile({ ticker, tickerName, sessions }: Compo
           <div className="space-y-4 py-4 animate-pulse">
             <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
               <Bot className="w-4 h-4 animate-bounce" />
-              <span>Gemini analizira strukturu volumena, lokaciju POC-a i HVN/LVN čvorove...</span>
+              <span>AI model analizira strukturu volumena, lokaciju POC-a i HVN/LVN čvorove...</span>
             </div>
             <div className="h-4 bg-zinc-900 rounded w-1/3"></div>
             <div className="space-y-2">

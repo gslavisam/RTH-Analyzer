@@ -16,12 +16,16 @@ import {
   TrendingUp as TrendUpIcon,
   Search,
   BookOpen,
-  Activity
+  Activity,
+  Menu,
+  X
 } from "lucide-react";
 import { SessionRow, TickerFetchResult, BinanceWallsResult, PolymarketOddItem } from "./types";
 import IntradayChart from "./components/IntradayChart";
 import CompositeProfile from "./components/CompositeProfile";
 import IntradayOpinion from "./components/IntradayOpinion";
+import { PWAInstallButton } from "./components/PWAInstallButton";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 
 const DEFAULT_TICKERS = ["BTC-USD", "ETH-USD", "MES", "AAPL", "NVDA", "MSFT", "AMZN", "META", "GOOGL"];
 
@@ -105,6 +109,7 @@ export default function App() {
   const [chartInterval, setChartInterval] = useState<string>("5m");
   const [calcMode, setCalcMode] = useState<"simple" | "profile">("profile");
   const [activeTab, setActiveTab] = useState<"intraday" | "macro">("intraday");
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   
   // Data State
   const [allData, setAllData] = useState<Record<string, SessionRow[]>>({});
@@ -601,21 +606,31 @@ export default function App() {
   return (
     <div id="app-root" className="flex flex-col min-h-screen bg-[#0A0A0B] text-[#D1D1D1] font-sans antialiased overflow-x-hidden selection:bg-emerald-500/30 selection:text-white">
       {/* HEADER */}
-      <header id="main-header" className="h-12 shrink-0 border-b border-[#222] flex items-center justify-between px-6 bg-[#0E0E10] z-20">
-        <div className="flex items-center gap-3">
-          <div className="w-5 h-5 bg-emerald-500 rounded flex items-center justify-center text-black font-extrabold text-[11px] select-none tracking-tighter">
+      <header id="main-header" className="h-12 shrink-0 border-b border-[#222] flex items-center justify-between px-3 sm:px-6 bg-[#0E0E10] z-20 gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(prev => !prev)}
+            aria-label={mobileSidebarOpen ? "Zatvori meni instrumenata" : "Otvori meni instrumenata"}
+            className="lg:hidden p-1.5 rounded bg-[#161618] border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+          >
+            {mobileSidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+
+          <div className="w-5 h-5 bg-emerald-500 rounded flex items-center justify-center text-black font-extrabold text-[11px] select-none tracking-tighter shrink-0">
             Ω
           </div>
-          <h1 className="text-xs font-semibold tracking-wider text-white uppercase flex items-center gap-2 mr-3">
-            RTH Session Analyzer
-            <span className="text-[#555] font-normal italic tracking-normal lowercase text-[10px]">v2.5.0</span>
+          <h1 className="text-xs font-semibold tracking-wider text-white uppercase flex items-center gap-2 mr-1 sm:mr-3 truncate">
+            <span className="hidden sm:inline">RTH Session Analyzer</span>
+            <span className="sm:hidden">RTH</span>
+            <span className="text-[#555] font-normal italic tracking-normal lowercase text-[10px] hidden md:inline">v2.5.0</span>
           </h1>
           
-          <div className="flex items-center gap-2 border-l border-[#222] pl-3 h-6">
+          <div className="flex items-center gap-1 sm:gap-2 border-l border-[#222] pl-2 sm:pl-3 h-6">
             <button
               id="tab-btn-intraday"
               onClick={() => setActiveTab("intraday")}
-              className={`px-3 py-1 rounded text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2 sm:px-3 py-1 rounded text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "intraday" 
                   ? "bg-[#1C1C1E] text-emerald-400 border border-emerald-500/30" 
                   : "text-zinc-500 hover:text-zinc-300"
@@ -628,7 +643,7 @@ export default function App() {
             <button
               id="tab-btn-macro"
               onClick={() => setActiveTab("macro")}
-              className={`px-3 py-1 rounded text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2 sm:px-3 py-1 rounded text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "macro" 
                   ? "bg-[#1C1C1E] text-emerald-400 border border-emerald-500/30" 
                   : "text-zinc-500 hover:text-zinc-300"
@@ -641,15 +656,15 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-6 text-[10px] uppercase tracking-widest text-[#888]">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2 sm:gap-4 lg:gap-6 text-[10px] uppercase tracking-widest text-[#888] shrink-0">
+          <div className="hidden xl:flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="hidden sm:inline">Provider:</span>
+            <span>Provider:</span>
             <span className="text-zinc-300 font-mono font-semibold">Yahoo Finance API</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-zinc-500 hidden md:inline">Value Area Mode:</span>
+          <div className="hidden md:flex items-center gap-2">
+            <span className="text-zinc-500 hidden lg:inline">Value Area Mode:</span>
             <div className="flex bg-[#161618] rounded p-0.5 border border-[#2d2d30]">
               <button 
                 id="btn-calc-simple"
@@ -668,21 +683,23 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <PWAInstallButton />
+
             <button
               id="btn-export-csv"
               onClick={downloadCSV}
               disabled={loading || currentRows.length === 0}
-              className="bg-[#1A1A1C] hover:bg-[#252528] disabled:opacity-40 disabled:hover:bg-[#1A1A1C] px-3 py-1 border border-[#333] hover:border-[#444] rounded text-white flex items-center gap-1.5 transition-all font-semibold active:scale-95 cursor-pointer"
+              className="bg-[#1A1A1C] hover:bg-[#252528] disabled:opacity-40 disabled:hover:bg-[#1A1A1C] px-2 sm:px-3 py-1 border border-[#333] hover:border-[#444] rounded text-white flex items-center gap-1.5 transition-all font-semibold active:scale-95 cursor-pointer"
             >
               <Download className="w-3 h-3" />
-              <span>CSV</span>
+              <span className="hidden sm:inline">CSV</span>
             </button>
             <button
               id="btn-export-json"
               onClick={downloadJSON}
               disabled={loading || currentRows.length === 0}
-              className="bg-[#1A1A1C] hover:bg-[#252528] disabled:opacity-40 disabled:hover:bg-[#1A1A1C] px-3 py-1 border border-[#333] hover:border-[#444] rounded text-zinc-400 hover:text-white flex items-center gap-1.5 transition-all font-semibold active:scale-95 cursor-pointer"
+              className="hidden sm:flex bg-[#1A1A1C] hover:bg-[#252528] disabled:opacity-40 disabled:hover:bg-[#1A1A1C] px-3 py-1 border border-[#333] hover:border-[#444] rounded text-zinc-400 hover:text-white items-center gap-1.5 transition-all font-semibold active:scale-95 cursor-pointer"
             >
               <Database className="w-3 h-3" />
               <span>JSON</span>
@@ -692,12 +709,34 @@ export default function App() {
       </header>
 
       {/* BODY WRAPPER */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 overflow-hidden relative">
+        {mobileSidebarOpen && (
+          <div
+            onClick={() => setMobileSidebarOpen(false)}
+            className="fixed inset-0 bg-black/65 backdrop-blur-[1px] z-30 lg:hidden"
+          />
+        )}
+
         {/* SIDEBAR */}
-        <aside id="sidebar-nav" className="w-56 shrink-0 border-r border-[#222] bg-[#0C0C0E] flex flex-col justify-between z-10">
+        <aside
+          id="sidebar-nav"
+          className={`${
+            mobileSidebarOpen
+              ? "fixed inset-y-0 left-0 z-40 flex w-64 shadow-2xl"
+              : "hidden lg:flex w-56"
+          } shrink-0 border-r border-[#222] bg-[#0C0C0E] flex-col justify-between overflow-y-auto`}
+        >
           <div className="flex flex-col pt-3 overflow-y-auto">
-            <div className="px-4 py-1.5 text-[10px] uppercase font-bold text-[#555] tracking-widest border-b border-zinc-900 mb-2">
-              Select Instrument
+            <div className="px-4 py-1.5 text-[10px] uppercase font-bold text-[#555] tracking-widest border-b border-zinc-900 mb-2 flex items-center justify-between">
+              <span>Select Instrument</span>
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="lg:hidden text-zinc-500 hover:text-white p-0.5 cursor-pointer"
+                aria-label="Zatvori"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             {/* SEARCH / ADD TICKER FORM */}
@@ -784,7 +823,10 @@ export default function App() {
                   <div
                     key={ticker}
                     id={`ticker-select-${ticker}`}
-                    onClick={() => setSelectedTicker(ticker)}
+                    onClick={() => {
+                      setSelectedTicker(ticker);
+                      setMobileSidebarOpen(false);
+                    }}
                     role="button"
                     tabIndex={0}
                     className={`flex flex-col items-start px-3 py-2.5 rounded transition-all group relative w-full cursor-pointer select-none outline-none ${
@@ -796,6 +838,7 @@ export default function App() {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         setSelectedTicker(ticker);
+                        setMobileSidebarOpen(false);
                       }
                     }}
                   >
@@ -1314,11 +1357,13 @@ export default function App() {
       </div>
 
       {/* FOOTER */}
-      <footer id="main-footer" className="h-8 shrink-0 bg-[#08080A] border-t border-[#222] flex items-center px-6 justify-between text-[10px] text-[#444] uppercase tracking-widest z-20">
-        <div>Connected to Yahoo Finance WebSocket Provider API</div>
+      <footer id="main-footer" className="h-8 shrink-0 bg-[#08080A] border-t border-[#222] flex items-center px-3 sm:px-6 justify-between text-[10px] text-[#444] uppercase tracking-widest z-20">
+        <div className="truncate">Yahoo Finance API</div>
         <div className="hidden sm:block">Query Range: {startDate} to {endDate}</div>
-        <div className="text-[#666] font-mono">Engine: Node-RTH-Quant v4.5</div>
+        <div className="text-[#666] font-mono hidden md:block">Engine: Node-RTH-Quant v4.5</div>
       </footer>
+
+      <OfflineIndicator />
     </div>
   );
 }

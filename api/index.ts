@@ -1079,7 +1079,74 @@ app.get("/api/polymarket-odds", async (req, res) => {
   }
 });
 
-// Helper function to call Gemini with retry logic for 503/429/temporary errors
+type ProviderKey = "gemini" | "groq" | "openrouter";
+
+interface ProviderCatalogItem {
+  id: ProviderKey;
+  name: string;
+  defaultModel: string;
+  models: { id: string; label: string }[];
+}
+
+const AI_PROVIDER_CATALOG: ProviderCatalogItem[] = [
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    defaultModel: GEMINI_MODEL,
+    models: [
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Flash" },
+      { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite" },
+      { id: "gemini-4-neon", label: "Gemini 4 Pro" }
+    ]
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    defaultModel: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+    models: [
+      { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B Versatile" },
+      { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B Instant" },
+      { id: "qwen/qwen3-32b", label: "Qwen 3 32B" },
+      { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B" }
+    ]
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    defaultModel: process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash",
+    models: [
+      { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+      { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (Free)" },
+      { id: "deepseek/deepseek-chat-v3-0324", label: "DeepSeek V3" },
+      { id: "openai/gpt-4o-mini", label: "GPT-4o Mini" }
+    ]
+  }
+];
+
+function getProviderApiKey(provider: ProviderKey): string | undefined {
+  if (provider === "gemini") return process.env.GEMINI_API_KEY;
+  if (provider === "groq") return process.env.GROQ_API_KEY;
+  if (provider === "openrouter") return process.env.OPENROUTER_API_KEY;
+  return undefined;
+}
+
+function getProviderCatalogEntry(provider: ProviderKey): ProviderCatalogItem {
+  return AI_PROVIDER_CATALOG.find(p => p.id === provider)!;
+}
+
+// Non-sensitive endpoint exposing configured AI providers & available models
+app.get("/api/ai-providers", (_req, res) => {
+  const providers = AI_PROVIDER_CATALOG.map(p => ({
+    ...p,
+    configured: Boolean(getProviderApiKey(p.id))
+  }));
+  res.json({
+    defaultProvider: process.env.AI_PROVIDER || "auto",
+    providers
+  });
+});
+
+// Retry wrapper for Gemini SDK
 async function callGeminiWithRetry(ai: GoogleGenAI, params: any, retries = 3, delay = 800): Promise<any> {
   for (let i = 0; i < retries; i++) {
     try {
@@ -1098,29 +1165,199 @@ async function callGeminiWithRetry(ai: GoogleGenAI, params: any, retries = 3, de
   }
 }
 
-function formatGeminiError(err: any): { status: number; message: string } {
-  const raw = String(err?.message || err || "Nepoznata greška Gemini API-ja");
-  const status = typeof err?.status === "number" ? err.status : 500;
+// OpenAI-compatible chat completion caller for Groq and OpenRouter with retry
+async function callOpenAICompatibleWithRetry(
+  endpoint: string,
+  apiKey: string,
+  model: string,
+  prompt: string,
+  extraHeaders: Record<string, string> = {},
+  retries = 2,
+  delay = 800
+): Promise<string> {
+  for (let i = 0; i < retries; i++) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+          ...extraHeaders
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "user", content: prompt }
+          ],
+          temperature: 0.4
+        })
+      });
 
-  if (status === 400 || raw.includes("API_KEY_INVALID")) {
-    return { status: 400, message: "Neispravan GEMINI_API_KEY. Proverite vrednost ključa u Environment Variables (Vercel / Settings > Secrets / .env)." };
+      if (!response.ok) {
+        const errText = await response.text();
+        const err: any = new Error(errText || `HTTP ${response.status}`);
+        err.status = response.status;
+        if ((response.status === 429 || response.status >= 500) && i < retries - 1) {
+          await new Promise(resolve => setTimeout(resolve, delay));
+          delay *= 2;
+          continue;
+        }
+        throw err;
+      }
+
+      const json: any = await response.json();
+      const text = json?.choices?.[0]?.message?.content;
+      if (!text) {
+        throw new Error("AI provajder je vratio prazan odgovor.");
+      }
+      return text;
+    } catch (err: any) {
+      const isNetwork = err?.name === "TypeError" || err?.status === 429 || (typeof err?.status === "number" && err.status >= 500);
+      if (isNetwork && i < retries - 1) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay *= 2;
+        continue;
+      }
+      throw err;
+    }
   }
-  if (status === 403 || raw.includes("PERMISSION_DENIED")) {
-    return { status: 403, message: "Pristup Gemini API-ju je odbijen (403). Proverite dozvole za GEMINI_API_KEY." };
-  }
-  if (status === 404 || raw.includes("NOT_FOUND")) {
-    return { status: 404, message: `Gemini model "${GEMINI_MODEL}" nije pronađen ili nije podržan. Proverite GEMINI_MODEL konfiguraciju.` };
-  }
-  if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    return { status: 429, message: "Prekoračen limit zahteva za Gemini API (429). Pokušajte ponovo za nekoliko trenutaka." };
-  }
-  if (status === 503 || raw.includes("UNAVAILABLE")) {
-    return { status: 503, message: "Gemini API je trenutno pod povišenim opterećenjem (503). Pokušajte ponovo." };
-  }
-  return { status, message: `Greška prilikom generisanja AI analize: ${raw}` };
+  throw new Error("Neuspešan poziv ka AI provajderu.");
 }
 
-// API endpoint to generate AI opinion using Gemini based on composite profile data
+function formatAIError(provider: ProviderKey, model: string, err: any): { status: number; message: string } {
+  const raw = String(err?.message || err || "Nepoznata greška AI API-ja");
+  const status = typeof err?.status === "number" ? err.status : 500;
+  const envVar =
+    provider === "gemini" ? "GEMINI_API_KEY" :
+    provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY";
+
+  if (status === 400 || raw.includes("API_KEY_INVALID")) {
+    return { status: 400, message: `Neispravan zahtev ili ${envVar} za ${provider}. Proverite vrednost ključa u Environment Variables.` };
+  }
+  if (status === 401 || status === 403 || raw.includes("PERMISSION_DENIED")) {
+    return { status: status === 401 ? 401 : 403, message: `Pristup za ${provider} je odbijen (${status}). Proverite ${envVar}.` };
+  }
+  if (status === 404 || raw.includes("NOT_FOUND")) {
+    return { status: 404, message: `Model "${model}" nije pronađen ili nije podržan na ${provider}.` };
+  }
+  if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
+    return { status: 429, message: `Prekoračen limit zahteva za ${provider} (429). Pokušajte ponovo ili izaberite drugi provajder.` };
+  }
+  if (status === 503 || raw.includes("UNAVAILABLE")) {
+    return { status: 503, message: `${provider} je trenutno preopterećen (503). Pokušajte ponovo.` };
+  }
+  return { status, message: `Greška (${provider} / ${model}): ${raw.slice(0, 220)}` };
+}
+
+async function runSingleProvider(provider: ProviderKey, model: string, prompt: string): Promise<string> {
+  const apiKey = getProviderApiKey(provider);
+  if (!apiKey) {
+    const envName =
+      provider === "gemini" ? "GEMINI_API_KEY" :
+      provider === "groq" ? "GROQ_API_KEY" : "OPENROUTER_API_KEY";
+    const err: any = new Error(`${envName} nije podešen na serveru. Dodajte ${envName} u Environment Variables (Vercel / Settings > Secrets / .env).`);
+    err.status = 400;
+    throw err;
+  }
+
+  if (provider === "gemini") {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        }
+      }
+    });
+    const response = await callGeminiWithRetry(ai, { model, contents: prompt });
+    if (!response.text) {
+      throw new Error("Gemini API je vratio prazan odgovor.");
+    }
+    return response.text;
+  }
+
+  if (provider === "groq") {
+    return await callOpenAICompatibleWithRetry(
+      "https://api.groq.com/openai/v1/chat/completions",
+      apiKey,
+      model,
+      prompt
+    );
+  }
+
+  // OpenRouter
+  const referer = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+  return await callOpenAICompatibleWithRetry(
+    "https://openrouter.ai/api/v1/chat/completions",
+    apiKey,
+    model,
+    prompt,
+    {
+      "HTTP-Referer": referer,
+      "X-Title": "RTH Session Analyzer"
+    }
+  );
+}
+
+async function generateWithAIProvider(
+  prompt: string,
+  requestedProvider?: string,
+  requestedModel?: string
+): Promise<{ text: string; providerUsed: ProviderKey; modelUsed: string }> {
+  const normalized = (requestedProvider || process.env.AI_PROVIDER || "auto").toLowerCase();
+
+  if (normalized === "gemini" || normalized === "groq" || normalized === "openrouter") {
+    const provider = normalized as ProviderKey;
+    const entry = getProviderCatalogEntry(provider);
+    const model = (requestedModel && requestedModel.trim()) || entry.defaultModel;
+    try {
+      const text = await runSingleProvider(provider, model, prompt);
+      return { text, providerUsed: provider, modelUsed: model };
+    } catch (err: any) {
+      const formatted = formatAIError(provider, model, err);
+      const wrapped: any = new Error(formatted.message);
+      wrapped.status = formatted.status;
+      throw wrapped;
+    }
+  }
+
+  // Auto mode with fallback chain across all configured providers
+  const defaultOrder: ProviderKey[] = ["gemini", "groq", "openrouter"];
+  const envPreferred = (process.env.AI_PROVIDER || "").toLowerCase();
+  const ordered: ProviderKey[] =
+    envPreferred === "groq" || envPreferred === "openrouter" || envPreferred === "gemini"
+      ? [envPreferred as ProviderKey, ...defaultOrder.filter(p => p !== envPreferred)]
+      : defaultOrder;
+
+  const configuredProviders = ordered.filter(p => Boolean(getProviderApiKey(p)));
+  if (configuredProviders.length === 0) {
+    const err: any = new Error(
+      "Nijedan AI API ključ nije podešen na serveru. Dodajte GEMINI_API_KEY, GROQ_API_KEY ili OPENROUTER_API_KEY u Environment Variables (Vercel / Settings > Secrets / .env)."
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  let lastFormatted: { status: number; message: string } | null = null;
+  for (const provider of configuredProviders) {
+    const entry = getProviderCatalogEntry(provider);
+    const model = entry.defaultModel;
+    try {
+      console.log(`[AI Auto] Pokušavam provajder ${provider} (${model})...`);
+      const text = await runSingleProvider(provider, model, prompt);
+      return { text, providerUsed: provider, modelUsed: model };
+    } catch (err: any) {
+      lastFormatted = formatAIError(provider, model, err);
+      console.warn(`[AI Auto] Provajder ${provider} nije uspeo (${lastFormatted.status}): ${lastFormatted.message}`);
+    }
+  }
+
+  const finalErr: any = new Error(lastFormatted?.message || "Svi konfigurisani AI provajderi su trenutno nedostupni.");
+  finalErr.status = lastFormatted?.status || 500;
+  throw finalErr;
+}
+
+// API endpoint to generate AI opinion based on composite profile data
 app.post("/api/generate-opinion", async (req, res) => {
   const { 
     ticker, 
@@ -1133,37 +1370,25 @@ app.post("/api/generate-opinion", async (req, res) => {
     distributionType, 
     hvns, 
     lvns, 
-    numSessions 
+    numSessions,
+    provider,
+    model
   } = req.body;
 
   if (!ticker) {
     return res.status(400).json({ error: "Missing required parameter: ticker" });
   }
 
-  const cacheKey = `${ticker}:${numSessions}:${poc?.toFixed(2)}:${val?.toFixed(2)}:${vah?.toFixed(2)}:${GEMINI_MODEL}`;
+  const reqProvider = (provider || "auto").toLowerCase();
+  const reqModel = (model || "default").trim();
+  const cacheKey = `${ticker}:${numSessions}:${poc?.toFixed(2)}:${val?.toFixed(2)}:${vah?.toFixed(2)}:${reqProvider}:${reqModel}`;
   const cached = cacheMemory.macroOpinions[cacheKey];
   if (cached && !cached.includes("Napomena: Gemini API je pod povišenim opterećenjem")) {
     console.log(`[Cache] Uspešno posluženo sačuvano makro mišljenje za: ${cacheKey}`);
-    return res.json({ success: true, opinion: cached });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(400).json({
-      error: "GEMINI_API_KEY nije podešen na serveru. Dodajte GEMINI_API_KEY u Environment Variables (na Vercel-u u Project Settings > Environment Variables, ili u Settings > Secrets / .env)."
-    });
+    return res.json({ success: true, opinion: cached, providerUsed: reqProvider, modelUsed: reqModel });
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
-
     const hvnsText = (hvns || []).map((h: any, i: number) => `Čvor #${i+1}: ${h.price.toFixed(2)} (${h.pct.toFixed(2)}% obima)`).join(", ");
     const lvnsText = (lvns || []).map((l: any, i: number) => `Čvor #${i+1}: ${l.price.toFixed(2)} (${l.pct.toFixed(3)}% obima)`).join(", ");
 
@@ -1203,24 +1428,22 @@ VAŠA ANALIZA MORA DA SADRŽI SLEDEĆE SEKCIJE (Formatirajte sa čistim Markdown
 Pišite autoritativnim, stručnim i analitičkim stilom, bez preteranog marketinga ili generičkih fraza, usmereno na iskusne profesionalne trgovce. Budite koncizni, informativni i precizni.
 `;
 
-    const response = await callGeminiWithRetry(ai, {
-      model: GEMINI_MODEL,
-      contents: prompt,
-    });
+    const result = await generateWithAIProvider(prompt, reqProvider, model);
 
-    const resultText = response.text;
-    if (!resultText) {
-      return res.status(502).json({ error: "Gemini API je vratio prazan odgovor." });
-    }
-
-    cacheMemory.macroOpinions[cacheKey] = resultText;
+    cacheMemory.macroOpinions[cacheKey] = result.text;
     saveCache();
 
-    res.json({ success: true, opinion: resultText });
+    res.json({
+      success: true,
+      opinion: result.text,
+      providerUsed: result.providerUsed,
+      modelUsed: result.modelUsed
+    });
   } catch (err: any) {
-    console.error("[Gemini] Greška prilikom generisanja makro analize:", err);
-    const formatted = formatGeminiError(err);
-    res.status(formatted.status).json({ error: formatted.message });
+    console.error("[AI Macro] Greška prilikom generisanja makro analize:", err);
+    res.status(typeof err?.status === "number" ? err.status : 500).json({
+      error: err?.message || "Greška prilikom generisanja AI analize."
+    });
   }
 });
 
@@ -1238,37 +1461,25 @@ app.post("/api/generate-intraday-opinion", async (req, res) => {
     poc, 
     vah, 
     val,
-    calcMode
+    calcMode,
+    provider,
+    model
   } = req.body;
 
   if (!ticker || !date) {
     return res.status(400).json({ error: "Missing required parameters: ticker or date" });
   }
 
-  const cacheKey = `${ticker}:${date}:${calcMode}:${GEMINI_MODEL}`;
+  const reqProvider = (provider || "auto").toLowerCase();
+  const reqModel = (model || "default").trim();
+  const cacheKey = `${ticker}:${date}:${calcMode}:${reqProvider}:${reqModel}`;
   const cached = cacheMemory.intradayOpinions[cacheKey];
   if (cached && !cached.includes("Napomena: Gemini API je pod povišenim opterećenjem")) {
     console.log(`[Cache] Uspešno posluženo sačuvano unutar-dnevno mišljenje za: ${cacheKey}`);
-    return res.json({ success: true, opinion: cached });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(400).json({
-      error: "GEMINI_API_KEY nije podešen na serveru. Dodajte GEMINI_API_KEY u Environment Variables (na Vercel-u u Project Settings > Environment Variables, ili u Settings > Secrets / .env)."
-    });
+    return res.json({ success: true, opinion: cached, providerUsed: reqProvider, modelUsed: reqModel });
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
-
     const isGreen = close >= open;
 
     const prompt = `
@@ -1301,25 +1512,24 @@ VAŠA ANALIZA MORA DA SADRŽI SLEDEĆE SEKCIJE (Formatirajte sa čistim Markdown
 Napišite analizu autoritativno, fokusirano na ključne informacije, bez rečitog uvoda, spremno za profesionalne day tradere. Budite kratki i direktni (maksimalno 250-300 reči ukupno).
 `;
 
-    const response = await callGeminiWithRetry(ai, {
-      model: GEMINI_MODEL,
-      contents: prompt,
-    });
+    const result = await generateWithAIProvider(prompt, reqProvider, model);
 
-    const resultText = response.text;
-    if (!resultText) {
-      return res.status(502).json({ error: "Gemini API je vratio prazan odgovor." });
-    }
-
-    cacheMemory.intradayOpinions[cacheKey] = resultText;
+    cacheMemory.intradayOpinions[cacheKey] = result.text;
     saveCache();
 
-    res.json({ success: true, opinion: resultText });
+    res.json({
+      success: true,
+      opinion: result.text,
+      providerUsed: result.providerUsed,
+      modelUsed: result.modelUsed
+    });
   } catch (err: any) {
-    console.error("[Gemini] Greška prilikom generisanja intraday analize:", err);
-    const formatted = formatGeminiError(err);
-    res.status(formatted.status).json({ error: formatted.message });
+    console.error("[AI Intraday] Greška prilikom generisanja intraday analize:", err);
+    res.status(typeof err?.status === "number" ? err.status : 500).json({
+      error: err?.message || "Greška prilikom generisanja AI analize."
+    });
   }
 });
 
 export default app;
+

@@ -71,4 +71,17 @@ export interface PolymarketOddsResult {
   isSynthetic?: boolean;
 }
 
+export type AIProviderId = "auto" | "gemini" | "groq" | "openrouter";
 
+export interface AIModelOption {
+  id: string;
+  label: string;
+}
+
+export interface AIProviderInfo {
+  id: Exclude<AIProviderId, "auto">;
+  name: string;
+  configured: boolean;
+  defaultModel: string;
+  models: AIModelOption[];
+}
